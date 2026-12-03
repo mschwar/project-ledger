@@ -1317,6 +1317,308 @@ class Git1To1AndGitHubSyncTests(unittest.TestCase):
             self.assertEqual(refuse.returncode, 2)
             self.assertIn("linked git worktree", refuse.stderr)
 
+    def test_watchdog_flock_serialization_and_alert_ring_buffer_pruning(self) -> None:
+        import fcntl
+        import shutil
+
+        if shutil.which("flock") is None:
+            self.skipTest("flock binary unavailable")
+
+        repo_root = Path(__file__).resolve().parents[1]
+        watchdog_script = repo_root / "ops" / "project-ledger-discovery-watchdog.sh"
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            active_dir = root / "active"
+            active_dir.mkdir(parents=True)
+            remotes_dir = root / "remotes"
+            staging_dir = root / "staging"
+            _init_bare_with_commit(remotes_dir / "mschwar" / "alpha-lock.git", staging_dir / "alpha", text="# Alpha\n")
+
+            config_path = root / "ledger_config.json"
+            config_path.write_text(
+                json.dumps(
+                    {
+                        "defaults": {"require_git": True},
+                        "roots": [
+                            {
+                                "source_id": "central-active",
+                                "label": "central-active",
+                                "path": str(active_dir),
+                                "discovery": "children",
+                            }
+                        ],
+                    }
+                ),
+                encoding="utf-8",
+            )
+            inv_path = root / "inventory.json"
+            inv_path.write_text(
+                json.dumps(
+                    [
+                        {
+                            "name": "alpha-lock",
+                            "full_name": "mschwar/alpha-lock",
+                            "private": True,
+                            "fork": False,
+                            "archived": False,
+                            "default_branch": "main",
+                            "pushed_at": "2026-12-03T06:00:00Z",
+                            "ssh_url": f"file://{remotes_dir / 'mschwar' / 'alpha-lock.git'}",
+                        }
+                    ]
+                ),
+                encoding="utf-8",
+            )
+            watchdog_state = root / "watchdog-state"
+            watchdog_state.mkdir(parents=True)
+            lock_path = watchdog_state / ".watchdog.lock"
+            brain_dir = root / "brain"
+            (brain_dir / "projects").mkdir(parents=True)
+
+            base_env = {
+                **os.environ,
+                "PROJECT_LEDGER_REPO": str(repo_root),
+                "PROJECT_LEDGER_CONFIG": str(config_path),
+                "PROJECT_LEDGER_WATCHDOG_STATE_DIR": str(watchdog_state),
+                "PROJECT_LEDGER_CLONE_ROOT": str(active_dir),
+                "PROJECT_LEDGER_GITHUB_INVENTORY_FILE": str(inv_path),
+                "PROJECT_LEDGER_BRAIN_DIR": str(brain_dir),
+                "PROJECT_LEDGER_GBRAIN_SYNC_HOOK": "true",
+                "PROJECT_LEDGER_SYNC_REPO_STATE": "0",
+                "PROJECT_LEDGER_MAX_ALERTS": "3",
+            }
+
+            # 1. While another watchdog holds .watchdog.lock, incremental ticks skip cleanly (exit 0)
+            #    and bounded-wait full-scan ticks time out explicitly (exit 1) without touching state.
+            with open(lock_path, "w", encoding="utf-8") as lock_fh:
+                fcntl.flock(lock_fh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+                try:
+                    inc_skip = subprocess.run(
+                        ["bash", str(watchdog_script)],
+                        env=base_env,
+                        capture_output=True,
+                        text=True,
+                        check=False,
+                        timeout=30,
+                    )
+                    self.assertEqual(inc_skip.returncode, 0, inc_skip.stderr)
+                    self.assertIn("skipped reason=lock_held", inc_skip.stdout)
+                    self.assertFalse((watchdog_state / "system-manifest.json").exists())
+
+                    full_timeout = subprocess.run(
+                        ["bash", str(watchdog_script), "--full-scan"],
+                        env={**base_env, "PROJECT_LEDGER_WATCHDOG_LOCK_WAIT_SECONDS": "1"},
+                        capture_output=True,
+                        text=True,
+                        check=False,
+                        timeout=30,
+                    )
+                    self.assertEqual(full_timeout.returncode, 1)
+                    self.assertIn("reason=lock_timeout", full_timeout.stderr)
+                finally:
+                    fcntl.flock(lock_fh.fileno(), fcntl.LOCK_UN)
+
+            # 2. Alert ring-buffer pruning caps run_*.json to PROJECT_LEDGER_MAX_ALERTS while preserving latest.json & non-run files.
+            alerts_dir = watchdog_state / "alerts"
+            alerts_dir.mkdir(parents=True)
+            for idx in range(6):
+                p = alerts_dir / f"run_00000000000000000000000{idx}.json"
+                p.write_text(json.dumps({"seq": idx}) + "\n", encoding="utf-8")
+                ts = 1_700_000_000 + idx * 10
+                os.utime(p, (ts, ts))
+            (alerts_dir / "latest.json").write_text('{"latest": true}\n', encoding="utf-8")
+            (alerts_dir / "README.txt").write_text("keep me\n", encoding="utf-8")
+
+            run_ok = subprocess.run(
+                ["bash", str(watchdog_script)],
+                env=base_env,
+                capture_output=True,
+                text=True,
+                check=False,
+                timeout=60,
+            )
+            self.assertEqual(run_ok.returncode, 0, run_ok.stderr)
+            remaining_runs = sorted(p.name for p in alerts_dir.glob("run_*.json"))
+            self.assertEqual(
+                remaining_runs,
+                [
+                    "run_000000000000000000000003.json",
+                    "run_000000000000000000000004.json",
+                    "run_000000000000000000000005.json",
+                ],
+            )
+            self.assertTrue((alerts_dir / "latest.json").is_file())
+            self.assertTrue((alerts_dir / "README.txt").is_file())
+
+    def test_install_systemd_units_manages_mcp_service_and_detects_stale_code(self) -> None:
+        repo_root = Path(__file__).resolve().parents[1]
+        installer = repo_root / "ops" / "install-systemd-units.sh"
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            bin_dir = root / "bin"
+            systemd_dir = root / "systemd-user"
+            fake_path_dir = root / "fake-bin"
+            fake_path_dir.mkdir()
+            calls_log = root / "systemctl-calls.log"
+            state_file = root / "mock-systemctl-state.json"
+
+            fake_systemctl = fake_path_dir / "systemctl"
+            fake_systemctl.write_text(
+                "#!/usr/bin/env python3\n"
+                "import json, sys\n"
+                f"log_path = {str(calls_log)!r}\n"
+                f"state_path = {str(state_file)!r}\n"
+                "args = sys.argv[1:]\n"
+                "with open(log_path, 'a', encoding='utf-8') as fh:\n"
+                "    fh.write(' '.join(args) + '\\n')\n"
+                "state = json.loads(open(state_path, encoding='utf-8').read())\n"
+                "if 'is-enabled' in args:\n"
+                "    unit = args[-1]\n"
+                "    sys.exit(0 if unit in state.get('enabled', []) else 1)\n"
+                "if 'is-active' in args:\n"
+                "    unit = args[-1]\n"
+                "    sys.exit(0 if unit in state.get('active', []) else 1)\n"
+                "if 'show' in args:\n"
+                "    if 'MainPID' in args:\n"
+                "        print(state.get('mcp_pid', '0'))\n"
+                "    elif 'ExecMainStartTimestamp' in args:\n"
+                "        print(state.get('mcp_start_ts', ''))\n"
+                "    sys.exit(0)\n"
+                "sys.exit(0)\n",
+                encoding="utf-8",
+            )
+            os.chmod(fake_systemctl, 0o755)
+
+            all_units = [
+                "project-ledger-watchdog.timer",
+                "project-ledger-watchdog-fullscan.timer",
+                "project-ledger-mcp.service",
+            ]
+            state_file.write_text(
+                json.dumps(
+                    {
+                        "enabled": all_units,
+                        "active": all_units,
+                        "mcp_pid": "0",
+                        "mcp_start_ts": "Thu 2099-01-01 00:00:00 UTC",
+                    }
+                ),
+                encoding="utf-8",
+            )
+            env = {**os.environ, "PATH": f"{fake_path_dir}:{os.environ.get('PATH', '')}"}
+
+            # 1. Install enables timers AND enables + restarts project-ledger-mcp.service
+            inst = subprocess.run(
+                [
+                    "bash",
+                    str(installer),
+                    "--repo-dir",
+                    str(repo_root),
+                    "--bin-dir",
+                    str(bin_dir),
+                    "--systemd-user-dir",
+                    str(systemd_dir),
+                ],
+                env=env,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(inst.returncode, 0, inst.stderr)
+            logged = calls_log.read_text(encoding="utf-8").splitlines()
+            self.assertIn("--user enable project-ledger-mcp.service", logged)
+            self.assertIn("--user restart project-ledger-mcp.service", logged)
+
+            # 2. --check passes when timers + MCP service are active, enabled, and newer than ledger/*.py
+            chk_ok = subprocess.run(
+                [
+                    "bash",
+                    str(installer),
+                    "--check",
+                    "--repo-dir",
+                    str(repo_root),
+                    "--bin-dir",
+                    str(bin_dir),
+                    "--systemd-user-dir",
+                    str(systemd_dir),
+                ],
+                env=env,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(chk_ok.returncode, 0, chk_ok.stderr)
+            self.assertIn("MCP service", chk_ok.stdout)
+
+            # 3. --check detects stale MCP process started before newest ledger/*.py edit
+            state_file.write_text(
+                json.dumps(
+                    {
+                        "enabled": all_units,
+                        "active": all_units,
+                        "mcp_pid": "0",
+                        "mcp_start_ts": "Wed 2020-01-01 00:00:00 UTC",
+                    }
+                ),
+                encoding="utf-8",
+            )
+            chk_stale = subprocess.run(
+                [
+                    "bash",
+                    str(installer),
+                    "--check",
+                    "--repo-dir",
+                    str(repo_root),
+                    "--bin-dir",
+                    str(bin_dir),
+                    "--systemd-user-dir",
+                    str(systemd_dir),
+                ],
+                env=env,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(chk_stale.returncode, 1)
+            self.assertIn("older code than", chk_stale.stderr)
+
+            # 4. --check detects inactive MCP service
+            state_file.write_text(
+                json.dumps(
+                    {
+                        "enabled": all_units,
+                        "active": [
+                            "project-ledger-watchdog.timer",
+                            "project-ledger-watchdog-fullscan.timer",
+                        ],
+                        "mcp_pid": "0",
+                        "mcp_start_ts": "Thu 2099-01-01 00:00:00 UTC",
+                    }
+                ),
+                encoding="utf-8",
+            )
+            chk_inactive = subprocess.run(
+                [
+                    "bash",
+                    str(installer),
+                    "--check",
+                    "--repo-dir",
+                    str(repo_root),
+                    "--bin-dir",
+                    str(bin_dir),
+                    "--systemd-user-dir",
+                    str(systemd_dir),
+                ],
+                env=env,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(chk_inactive.returncode, 1)
+            self.assertIn("service not active: project-ledger-mcp.service", chk_inactive.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()

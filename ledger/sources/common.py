@@ -209,12 +209,48 @@ def load_sidecar(sidecar_path: Path | None) -> dict:
 
 
 _HTML_HEADING_RE = re.compile(r"^<h[1-6]\b[^>]*>(.*?)</h[1-6]>$", re.IGNORECASE)
-_HTML_TAG_RE = re.compile(r"</?[A-Za-z!][^>]*>")
+_HTML_TAG_NAMES = (
+    "a|abbr|article|aside|b|bdi|bdo|blockquote|body|br|button|caption|center|cite|code|"
+    "col|colgroup|dd|del|details|dfn|div|dl|dt|em|figcaption|figure|font|footer|h[1-6]|"
+    "head|header|hr|html|i|iframe|img|ins|kbd|li|link|main|mark|meta|nav|noscript|ol|p|"
+    "path|picture|pre|q|s|samp|script|section|small|source|span|strike|strong|style|sub|"
+    "summary|sup|svg|table|tbody|td|tfoot|th|thead|title|tr|tt|u|ul|var|video|wbr"
+)
+_HTML_TAG_RE = re.compile(
+    rf"<!--.*?-->|</?(?:{_HTML_TAG_NAMES})(?:\s[^>]*)?/?>",
+    re.IGNORECASE | re.DOTALL,
+)
+_MD_LINK_RE = re.compile(r"\[([^\]]+)\]\([^)]+\)")
+_INLINE_CODE_RE = re.compile(r"`([^`\n]+)`")
 _MD_BADGE_PREFIX_RE = re.compile(
     r"^(?:(?:\[!\[[^\]]*\]\([^)]*\)\]\([^)]*\)|!\[[^\]]*\]\([^)]*\))\s*)+"
 )
 _EMPTY_MD_LINK_PREFIX_RE = re.compile(r"^(?:\[\s*\]\([^)]*\)\s*)+")
 _GENERIC_README_TITLES = frozenset({"directory summary"})
+
+
+def clean_markdown_inline(raw: str) -> str:
+    """Strip Markdown links, real HTML tags, and emphasis while preserving code/snake_case."""
+    code_spans: list[str] = []
+
+    def _stash_code(match: re.Match[str]) -> str:
+        idx = len(code_spans)
+        code_spans.append(match.group(1))
+        return f"\ue000CODE{idx}\ue001"
+
+    text = _INLINE_CODE_RE.sub(_stash_code, raw)
+    text = _MD_LINK_RE.sub(r"\1", text)
+    text = _HTML_TAG_RE.sub("", text)
+    text = re.sub(r"\*{1,3}([^*\n]+?)\*{1,3}", r"\1", text)
+    text = re.sub(r"(?<!\w)\*+(?=\w)|(?<=\w)\*+(?!\w)", "", text)
+    text = re.sub(r"(?<!\w)_{1,2}([^_\n]+?)_{1,2}(?![\w(])", r"\1", text)
+    text = text.replace("`", "")
+    for idx, span in enumerate(code_spans):
+        text = text.replace(f"\ue000CODE{idx}\ue001", span)
+    return re.sub(r"\s+", " ", text).strip()
+
+
+_clean_readme_inline = clean_markdown_inline
 
 
 def _decode_readme_text(readme_path: Path) -> str:
@@ -257,12 +293,12 @@ def parse_readme_summary(readme_path: Path | None) -> tuple[str, str]:
             continue
         html_heading = _HTML_HEADING_RE.match(line)
         if html_heading:
-            cand = _HTML_TAG_RE.sub("", html_heading.group(1)).strip()
+            cand = _clean_readme_inline(html_heading.group(1))
             if not title and cand and cand.casefold() not in _GENERIC_README_TITLES:
                 title = cand
             continue
         if line.startswith("#"):
-            cand = _HTML_TAG_RE.sub("", line.lstrip("#")).strip()
+            cand = _clean_readme_inline(line.lstrip("#"))
             if not title and cand and cand.casefold() not in _GENERIC_README_TITLES:
                 title = cand
             continue
@@ -272,7 +308,7 @@ def parse_readme_summary(readme_path: Path | None) -> tuple[str, str]:
         cleaned = _MD_BADGE_PREFIX_RE.sub("", cleaned).strip()
         if not cleaned or cleaned.startswith(("[![", "![")):
             continue
-        cleaned = re.sub(r"[*_`]+", "", cleaned).strip()
+        cleaned = _clean_readme_inline(cleaned)
         if not cleaned:
             continue
         if not title:

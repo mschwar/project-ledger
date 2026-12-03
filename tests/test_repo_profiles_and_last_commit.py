@@ -13,7 +13,13 @@ from unittest import mock
 
 from ledger import cli
 from ledger.capsules import CAPSULE_MAX_BYTES, show_payload
-from ledger.catalog import is_noisy_summary_text, load_project_catalog
+from ledger.catalog import (
+    WHAT_IT_DOES_MAX_CHARS,
+    extract_repo_doc_profile,
+    is_noisy_summary_text,
+    load_project_catalog,
+)
+from ledger.sources.common import parse_readme_summary
 from ledger.explain import explain_payload
 from ledger.gbrain_pages import sync_gbrain_pages
 from ledger.identity import resolve_payload
@@ -52,7 +58,7 @@ class RepoProfilesAndLastCommitTests(unittest.TestCase):
     def test_committed_project_catalog_has_clean_complete_profiles(self) -> None:
         catalog_path = REPO_ROOT / "registry" / "project-catalog.json"
         loaded = load_project_catalog(catalog_path, required=True)
-        self.assertGreaterEqual(len(loaded["projects"]), 109)
+        self.assertGreaterEqual(len(loaded["projects"]), 112)
         for rec in loaded["projects"]:
             for key in (
                 "canonical_project_id",
@@ -384,6 +390,74 @@ class RepoProfilesAndLastCommitTests(unittest.TestCase):
                         ),
                         0,
                     )
+
+    def test_readme_fallback_preserves_placeholders_underscores_and_clean_truncation(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+
+            # 1. Backticked H1 + snake_case filenames + emphasis + real HTML tags
+            repo_a = base / "modyim-like"
+            repo_a.mkdir()
+            (repo_a / "README.md").write_text(
+                "# `modyim`: Tsimane oral health (THLHP, 2013–2015)\n\n"
+                "## TL;DR\n\n"
+                "Rebuilds _two manuscripts_ from **survey** files and binds every number to "
+                "`data/derived/results/program_results.json` plus raw_table_name.csv "
+                "using <b>deterministic</b> checks.\n",
+                encoding="utf-8",
+            )
+            title_a, _ = parse_readme_summary(repo_a / "README.md")
+            self.assertEqual(title_a, "modyim: Tsimane oral health (THLHP, 2013–2015)")
+            prof_a = extract_repo_doc_profile(repo_a, None)
+            what_a = prof_a["what_it_does"][0] or ""
+            self.assertIn("data/derived/results/program_results.json", what_a)
+            self.assertIn("raw_table_name.csv", what_a)
+            self.assertIn("two manuscripts", what_a)
+            self.assertIn("deterministic", what_a)
+            self.assertNotIn("<b>", what_a)
+            self.assertNotIn("`", what_a)
+
+            # 2. Angle-bracket placeholders preserved & sentence-boundary truncation on long TL;DR
+            repo_b = base / "lattice-like"
+            repo_b.mkdir()
+            (repo_b / "README.md").write_text(
+                "# Lattice\n\n"
+                "## TL;DR\n\n"
+                "**Lattice compiles questions, opaque AI artifacts, and curated research signals "
+                "into source-grounded, NotebookLM-ready long-form briefings and reusable AI cards.** "
+                "Point it at a pack in `packs/<slug>/`; it validates source rights and provenance, "
+                "fetches and slices open-access primary literature into `.cache/`, builds a "
+                "deterministic `dist/<slug>/` bundle, and refreshes a clean drop-zone ready for "
+                "rapid upload into Google NotebookLM with full audit logging.\n",
+                encoding="utf-8",
+            )
+            _, desc_b = parse_readme_summary(repo_b / "README.md")
+            self.assertIn("packs/<slug>/", desc_b)
+            prof_b = extract_repo_doc_profile(repo_b, None)
+            what_b = prof_b["what_it_does"][0] or ""
+            self.assertLessEqual(len(what_b), WHAT_IT_DOES_MAX_CHARS)
+            self.assertEqual(
+                what_b,
+                "Lattice compiles questions, opaque AI artifacts, and curated research signals "
+                "into source-grounded, NotebookLM-ready long-form briefings and reusable AI cards.",
+            )
+
+            # 3. Single run-on sentence (>320 chars) truncates at word boundary with ellipsis
+            repo_c = base / "long-single-sentence"
+            repo_c.mkdir()
+            long_words = " ".join(f"component{i:02d}" for i in range(45))
+            (repo_c / "README.md").write_text(
+                f"# Long Repo\n\n## Overview\n\nRuns `packs/<slug>/` across {long_words} reliably.\n",
+                encoding="utf-8",
+            )
+            prof_c = extract_repo_doc_profile(repo_c, None)
+            what_c = prof_c["what_it_does"][0] or ""
+            self.assertLessEqual(len(what_c), WHAT_IT_DOES_MAX_CHARS)
+            self.assertIn("packs/<slug>/", what_c)
+            self.assertTrue(what_c.endswith("..."), what_c)
+            # Last token before "..." must be a complete word, never sliced mid-identifier
+            last_word = what_c[:-3].split()[-1]
+            self.assertRegex(last_word, r"^component\d{2}$")
 
 
 if __name__ == "__main__":

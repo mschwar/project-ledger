@@ -83,6 +83,15 @@
       "primary_language": "Python"
     },
     {
+      "canonical_project_id": "prj_161e8dda483da0c418e12658",
+      "project_key_hint": "community-school-commons",
+      "display_name": "Community School Commons",
+      "description": "Independent open-practice Python, React, and SQLite web commons for community school teams uniting needs assessments, 10-scale asset maps, partnerships, contacts, and grant pathways.",
+      "goal": "Equip community school coordinators and partners with a zero-PII shared workspace that replaces disconnected spreadsheets while preserving small-cell masking and factual school partnerships.",
+      "what_it_does": "Serves a local SQLite-backed React web app (./bin/csc serve) pre-loaded with 847 public New Mexico school records, 601 feeder links, bilingual survey banks, partnership and grant ledgers, and a PII-stripping shared file inbox.",
+      "primary_language": "Python"
+    },
+    {
       "canonical_project_id": "prj_182b38232cfb3a804eabef03",
       "project_key_hint": "github.com/mschwar/mattdump",
       "display_name": "Mattdump — First-Principles Diagnosis Prompt & Specimens",
@@ -90,6 +99,15 @@
       "goal": "Preserve primary prompt and transcript specimens that translate rough design notes and Git commit histories into established systems patterns and concrete operator usability gates.",
       "what_it_does": "Stores mattdump-verbose-prompt-v1.md alongside three unmodified portfolio-diagnosis transcripts under dump/ (covering 92 repos, positive-control analysis, and U1–U5 usability gates) verified by a stdlib Python doc-hygiene test.",
       "primary_language": "Markdown"
+    },
+    {
+      "canonical_project_id": "prj_1fed8d297822be1de7419ee9",
+      "project_key_hint": "github.com/mschwar/lattice",
+      "display_name": "Lattice",
+      "description": "Python CLI compiler and drop-zone stager that turns research questions, AI artifacts, and primary literature into NotebookLM-ready briefings and conceptual interface cards.",
+      "goal": "Build genuine conceptual fluency when working with AI-assisted analysis by compiling source-grounded, provenance-verified briefing packs ready for rapid Google NotebookLM study.",
+      "what_it_does": "Validates pack manifests and INV-LAT-02 privacy/rights gates under packs/<slug>/, fetches and slices open-access literature into .cache/, builds deterministic dist/<slug>/ bundles, and stages clean NotebookLM upload folders with dry-run GBrain card promotion.",
+      "primary_language": "Python"
     },
     {
       "canonical_project_id": "prj_214d08cd6c711f38f177d182",
@@ -774,6 +792,15 @@
       "goal": "Sequence structural, chassis, subfloor, mechanical, and shell-on versus shell-off repair decisions from field evidence before committing major parts or interior finish spending.",
       "what_it_does": "Tracks field photos, serial-plate records, chassis measurements, floor moisture maps, part quotes, phased budgets, restoration roadmaps, and dated decision logs across Spanish Markdown guides gated by Python doc-hygiene checks.",
       "primary_language": "Markdown"
+    },
+    {
+      "canonical_project_id": "prj_ce4500b95da78fa578433973",
+      "project_key_hint": "github.com/mschwar/modyim",
+      "display_name": "Modyim — Tsimane Oral Health Research Program",
+      "description": "Reproducible Python, R, and Stan empirical research repository rebuilding two Tsimane Health and Life History Project (THLHP) oral-health manuscripts under ARES/UNSLOP claim bindings.",
+      "goal": "Deliver fully reproducible, privacy-safe frequentist and Bayesian analyses of Tsimane tooth loss, parity, salivary flow, and ethnodentistry ready for PI sign-off and journal submission.",
+      "what_it_does": "Binds every manuscript number to data/derived/results/program_results.json, runs eight Bayesian Stan models plus synthetic-data and PII-free custody verification targets via make verify and make bayes-synthetic, and compiles PDF, HTML, and Word submission packages.",
+      "primary_language": "Python"
     },
     {
       "canonical_project_id": "prj_d008ee93a15abe0d6e55fa53",
