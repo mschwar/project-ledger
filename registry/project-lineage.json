@@ -199,6 +199,20 @@
       "project_key_hint": "github.com/mschwar/bahai-9yr-plan-kb"
     },
     {
+      "canonical_project_id": "prj_161e8dda483da0c418e12658",
+      "historical_canonical_ids": [
+        "prj_e2211c0b6ad43c6330fde49e"
+      ],
+      "merge_decision_ids": [],
+      "normalized_remotes": [
+        "github.com/mschwar/community-school-commons"
+      ],
+      "observation_ids": [
+        "obs_d9ff3b41b7bb495fdc14d9a8"
+      ],
+      "project_key_hint": "community-school-commons"
+    },
+    {
       "canonical_project_id": "prj_182b38232cfb3a804eabef03",
       "historical_canonical_ids": [
         "prj_ffdbc265a27cb3b41185b527"
@@ -221,6 +235,20 @@
         "obs_f5bb91df6daa1c086ac71e63"
       ],
       "project_key_hint": "tools"
+    },
+    {
+      "canonical_project_id": "prj_1fed8d297822be1de7419ee9",
+      "historical_canonical_ids": [
+        "prj_ebc755bce313f9e2d63de19e"
+      ],
+      "merge_decision_ids": [],
+      "normalized_remotes": [
+        "github.com/mschwar/lattice"
+      ],
+      "observation_ids": [
+        "obs_bbbb7770f5065f0211e3b2ac"
+      ],
+      "project_key_hint": "github.com/mschwar/lattice"
     },
     {
       "canonical_project_id": "prj_214d08cd6c711f38f177d182",
@@ -942,6 +970,16 @@
         "obs_bffdd38ec8dbba3a7a62d6a7"
       ],
       "project_key_hint": "jcode"
+    },
+    {
+      "canonical_project_id": "prj_7183139ccf70610fcf55ffcb",
+      "historical_canonical_ids": [],
+      "merge_decision_ids": [],
+      "normalized_remotes": [],
+      "observation_ids": [
+        "obs_f34f72c3e09613b87fbb2b2a"
+      ],
+      "project_key_hint": "schooling-inequality-accountability-noise-and-aggregate-grade-progression-in-albuquerque-new-mexico-and-the-united-states"
     },
     {
       "canonical_project_id": "prj_735628dc451d54e41cee4df8",
@@ -1874,6 +1912,29 @@
         "obs_002377a17b576d73f083b32c"
       ],
       "project_key_hint": "contexts"
+    },
+    {
+      "canonical_project_id": "prj_ce4500b95da78fa578433973",
+      "historical_canonical_ids": [
+        "prj_01c1bb5d4d3750a0a1b74ac4",
+        "prj_16b1b8d46fe2638fc940211a",
+        "prj_1e6e3962e7b1a761086542a2",
+        "prj_2d9e5bf169ac21fa3f613d43",
+        "prj_52edbeac88b4a3232c195f9c",
+        "prj_5460c2728ea40de20bb65bdb",
+        "prj_75901078f0789f581a6bf502",
+        "prj_9943cb1677847c11bd3833da",
+        "prj_f7c2ba68378d67a73b503e48",
+        "prj_fc9a32a4c56812c3f71bd43b"
+      ],
+      "merge_decision_ids": [],
+      "normalized_remotes": [
+        "github.com/mschwar/modyim"
+      ],
+      "observation_ids": [
+        "obs_5068ee33d490f6c82c5f285b"
+      ],
+      "project_key_hint": "github.com/mschwar/modyim"
     },
     {
       "canonical_project_id": "prj_ce8fcfa48534ab4fbd5ab7bc",

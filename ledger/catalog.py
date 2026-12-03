@@ -21,13 +21,18 @@ from pathlib import Path
 from typing import Any
 
 from . import PROJECT_CATALOG_SCHEMA_VERSION
-from .sources.common import README_CANDIDATES, find_first_existing, safe_path_is_file
+from .sources.common import (
+    README_CANDIDATES,
+    _HTML_TAG_RE,
+    clean_markdown_inline,
+    find_first_existing,
+    safe_path_is_file,
+)
 
 DEFAULT_CATALOG_FILENAME = "project-catalog.json"
 _PRJ_ID_RE = re.compile(r"^prj_[0-9a-f]{24}$")
 _CONTROL_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f\ufeff]")
-_HTML_TAG_RE = re.compile(r"</?[A-Za-z!][^>]*>")
-_MD_LINK_RE = re.compile(r"\[([^\]]+)\]\([^)]+\)")
+_SENTENCE_END_RE = re.compile(r"[.!?](?=\s+[A-Z0-9\"'(]|$)")
 
 DESCRIPTION_MAX_CHARS = 240
 GOAL_MAX_CHARS = 280
@@ -85,6 +90,31 @@ _WHAT_HEADING_KEYWORDS = (
 )
 
 
+def _truncate_clean(text: str, max_chars: int) -> str:
+    """Truncate ``text`` cleanly at a sentence or word boundary within ``max_chars``."""
+    if len(text) <= max_chars:
+        return text
+    min_sentence_end = max(24, int(max_chars * 0.45))
+    best_sentence_end: int | None = None
+    for match in _SENTENCE_END_RE.finditer(text):
+        end_pos = match.end()
+        if end_pos > max_chars:
+            break
+        if end_pos >= min_sentence_end:
+            best_sentence_end = end_pos
+    if best_sentence_end is not None:
+        return text[:best_sentence_end].rstrip()
+    if max_chars <= 12:
+        return text[:max_chars].rstrip()
+    budget = max_chars - 3
+    clipped = text[:budget]
+    if " " in clipped:
+        word_safe = clipped.rsplit(" ", 1)[0].rstrip(" ,;:-(\"'")
+        if len(word_safe) >= int(budget * 0.5):
+            return word_safe + "..."
+    return clipped.rstrip(" ,;:-(\"'") + "..."
+
+
 def _clean_single_line(raw: Any, *, max_chars: int | None = None) -> str | None:
     if not isinstance(raw, str):
         return None
@@ -93,7 +123,7 @@ def _clean_single_line(raw: Any, *, max_chars: int | None = None) -> str | None:
     if not cleaned:
         return None
     if max_chars is not None and len(cleaned) > max_chars:
-        return cleaned[:max_chars].rstrip()
+        return _truncate_clean(cleaned, max_chars)
     return cleaned
 
 
@@ -298,10 +328,7 @@ def _clean_md_prose_line(raw: str) -> str:
         text = text.lstrip(">").strip()
     if text.startswith(("- ", "* ")):
         text = text[2:].strip()
-    text = _MD_LINK_RE.sub(r"\1", text)
-    text = _HTML_TAG_RE.sub("", text)
-    text = re.sub(r"[*_`]+", "", text)
-    return re.sub(r"\s+", " ", text).strip()
+    return clean_markdown_inline(text)
 
 
 def _parse_markdown_sections(md_path: Path) -> dict[str, str]:
@@ -463,6 +490,7 @@ __all__ = [
     "DISPLAY_NAME_MAX_CHARS",
     "GOAL_MAX_CHARS",
     "WHAT_IT_DOES_MAX_CHARS",
+    "clean_markdown_inline",
     "empty_project_catalog",
     "extract_repo_doc_profile",
     "index_project_catalog",

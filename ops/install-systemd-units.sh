@@ -78,6 +78,9 @@ TIMERS=(
   "project-ledger-watchdog.timer"
   "project-ledger-watchdog-fullscan.timer"
 )
+SERVICES=(
+  "project-ledger-mcp.service"
+)
 
 if [[ "$CHECK_ONLY" == "1" ]]; then
   drift=0
@@ -108,11 +111,72 @@ if [[ "$CHECK_ONLY" == "1" ]]; then
         drift=1
       fi
     done
+    for service_name in "${SERVICES[@]}"; do
+      if ! systemctl --user is-enabled --quiet "$service_name" 2>/dev/null; then
+        echo "DRIFT: service not enabled: $service_name" >&2
+        drift=1
+      fi
+      if ! systemctl --user is-active --quiet "$service_name" 2>/dev/null; then
+        echo "DRIFT: service not active: $service_name" >&2
+        drift=1
+      elif [[ "$service_name" == "project-ledger-mcp.service" ]]; then
+        main_pid="$(systemctl --user show -p MainPID --value "$service_name" 2>/dev/null || true)"
+        start_ts="$(systemctl --user show -p ExecMainStartTimestamp --value "$service_name" 2>/dev/null || true)"
+        if command -v python3 >/dev/null 2>&1; then
+          if ! python3 - "$REPO_DIR/ledger" "$main_pid" "$start_ts" <<'PY'
+import datetime as dt
+import os
+import sys
+from pathlib import Path
+
+ledger_dir = Path(sys.argv[1])
+main_pid = sys.argv[2].strip()
+start_ts = sys.argv[3].strip()
+
+proc_start: float | None = None
+if main_pid.isdigit() and int(main_pid) > 0:
+    proc_dir = Path(f"/proc/{main_pid}")
+    if proc_dir.is_dir():
+        try:
+            proc_start = proc_dir.stat().st_mtime
+        except OSError:
+            proc_start = None
+if proc_start is None and start_ts:
+    for fmt in ("%a %Y-%m-%d %H:%M:%S UTC", "%Y-%m-%d %H:%M:%S UTC"):
+        try:
+            parsed = dt.datetime.strptime(start_ts, fmt).replace(tzinfo=dt.timezone.utc)
+            proc_start = parsed.timestamp()
+            break
+        except ValueError:
+            continue
+if proc_start is None:
+    sys.exit(0)
+
+newest_py = 0.0
+for root, _dirs, files in os.walk(ledger_dir):
+    for name in files:
+        if name.endswith(".py"):
+            try:
+                mtime = (Path(root) / name).stat().st_mtime
+            except OSError:
+                continue
+            if mtime > newest_py:
+                newest_py = mtime
+if newest_py > proc_start:
+    sys.exit(1)
+PY
+          then
+            echo "DRIFT: $service_name (PID ${main_pid:-unknown}) is running older code than $REPO_DIR/ledger; rerun ops/install-systemd-units.sh to restart it" >&2
+            drift=1
+          fi
+        fi
+      fi
+    done
   fi
   if [[ "$drift" != "0" ]]; then
     exit 1
   fi
-  echo "OK: Project Ledger symlinks, systemd units, and timers are in sync."
+  echo "OK: Project Ledger symlinks, systemd units, timers, and MCP service are in sync."
   exit 0
 fi
 
@@ -130,6 +194,8 @@ done
 if [[ "$NO_SYSTEMD_RELOAD" == "0" ]] && command -v systemctl >/dev/null 2>&1; then
   systemctl --user daemon-reload
   systemctl --user enable --now "${TIMERS[@]}"
+  systemctl --user enable "${SERVICES[@]}"
+  systemctl --user restart "${SERVICES[@]}"
 fi
 
 echo "Installed Project Ledger symlinks in $BIN_DIR and systemd units in $SYSTEMD_USER_DIR."

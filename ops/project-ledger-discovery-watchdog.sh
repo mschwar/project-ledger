@@ -24,6 +24,9 @@ PROJECT_LEDGER_GBRAIN_SYNC_HOOK=${PROJECT_LEDGER_GBRAIN_SYNC_HOOK:-}
 PROJECT_LEDGER_NOTIFY_HOOK=${PROJECT_LEDGER_NOTIFY_HOOK:-}
 PROJECT_LEDGER_SYNC_REPO_STATE=${PROJECT_LEDGER_SYNC_REPO_STATE:-0}
 PROJECT_LEDGER_TRIGGER_ON_INITIAL=${PROJECT_LEDGER_TRIGGER_ON_INITIAL:-0}
+PROJECT_LEDGER_MAX_ALERTS=${PROJECT_LEDGER_MAX_ALERTS:-100}
+PROJECT_LEDGER_WATCHDOG_LOCK_FILE=${PROJECT_LEDGER_WATCHDOG_LOCK_FILE:-$WATCHDOG_STATE_DIR/.watchdog.lock}
+PROJECT_LEDGER_WATCHDOG_LOCK_WAIT_SECONDS=${PROJECT_LEDGER_WATCHDOG_LOCK_WAIT_SECONDS:-}
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -53,6 +56,59 @@ EOF
   esac
 done
 
+if [[ ! -d "$PROJECT_LEDGER_REPO" ]]; then
+  echo "ERROR: project-ledger repo missing at $PROJECT_LEDGER_REPO" >&2
+  exit 1
+fi
+if [[ ! -f "$PROJECT_LEDGER_CONFIG" ]]; then
+  echo "ERROR: project-ledger config missing at $PROJECT_LEDGER_CONFIG" >&2
+  exit 1
+fi
+if [[ ! -f "$PROJECT_LEDGER_REPO/ledger/__main__.py" ]]; then
+  echo "ERROR: Project Ledger Wave 1 ledger CLI is unavailable in $PROJECT_LEDGER_REPO" >&2
+  exit 1
+fi
+
+mkdir -p "$WATCHDOG_STATE_DIR"
+
+# Serialize overlapping watchdog invocations (e.g., 15m incremental tick firing
+# during a daily --full-scan) so runs/, source-checkpoints.json, github-sync.json,
+# alerts/, and GBrain syncs cannot clobber each other.
+if [[ -n "$PROJECT_LEDGER_WATCHDOG_LOCK_WAIT_SECONDS" ]]; then
+  lock_wait_seconds="$PROJECT_LEDGER_WATCHDOG_LOCK_WAIT_SECONDS"
+elif [[ "$PROJECT_LEDGER_FULL_SCAN" == "1" ]]; then
+  lock_wait_seconds=300
+else
+  lock_wait_seconds=0
+fi
+if [[ "$lock_wait_seconds" != "off" && "$lock_wait_seconds" != "-1" ]]; then
+  if [[ ! "$lock_wait_seconds" =~ ^[0-9]+$ ]]; then
+    echo "ERROR: invalid PROJECT_LEDGER_WATCHDOG_LOCK_WAIT_SECONDS: $lock_wait_seconds" >&2
+    exit 2
+  fi
+  if command -v flock >/dev/null 2>&1; then
+    mkdir -p "$(dirname "$PROJECT_LEDGER_WATCHDOG_LOCK_FILE")"
+    exec 9>"$PROJECT_LEDGER_WATCHDOG_LOCK_FILE"
+    lock_mode="incremental"
+    if [[ "$PROJECT_LEDGER_FULL_SCAN" == "1" ]]; then
+      lock_mode="full-scan"
+    fi
+    if [[ "$lock_wait_seconds" == "0" ]]; then
+      if ! flock -n 9; then
+        printf 'project-ledger watchdog skipped reason=lock_held mode=%s lock=%s\n' \
+          "$lock_mode" "$PROJECT_LEDGER_WATCHDOG_LOCK_FILE"
+        exit 0
+      fi
+    else
+      if ! flock -w "$lock_wait_seconds" 9; then
+        printf 'project-ledger watchdog skipped reason=lock_timeout mode=%s lock=%s wait_seconds=%s\n' \
+          "$lock_mode" "$PROJECT_LEDGER_WATCHDOG_LOCK_FILE" "$lock_wait_seconds" >&2
+        exit 1
+      fi
+    fi
+  fi
+fi
+
 TMP=$(mktemp -d)
 STAGE_DIRS=()
 cleanup_watchdog() {
@@ -68,20 +124,7 @@ cleanup_watchdog() {
 }
 trap cleanup_watchdog EXIT
 
-if [[ ! -d "$PROJECT_LEDGER_REPO" ]]; then
-  echo "ERROR: project-ledger repo missing at $PROJECT_LEDGER_REPO" >&2
-  exit 1
-fi
-if [[ ! -f "$PROJECT_LEDGER_CONFIG" ]]; then
-  echo "ERROR: project-ledger config missing at $PROJECT_LEDGER_CONFIG" >&2
-  exit 1
-fi
-if [[ ! -f "$PROJECT_LEDGER_REPO/ledger/__main__.py" ]]; then
-  echo "ERROR: Project Ledger Wave 1 ledger CLI is unavailable in $PROJECT_LEDGER_REPO" >&2
-  exit 1
-fi
-
-mkdir -p "$WATCHDOG_STATE_DIR" "$TMP/state"
+mkdir -p "$TMP/state"
 
 # Seed P5.1 extraction checkpoints, GitHub pushed_at cache, and P4.5 bounded run
 # snapshots from the last published watchdog projection (or fallback to repo state
@@ -654,7 +697,7 @@ PY
        WATCHDOG_GBRAIN_SLUGS="$gbrain_slugs" \
        WATCHDOG_AFFECTED_PROJECTS="$affected_project_ids" \
        WATCHDOG_ALERT_BASE_JSON="$TMP/alert-base.json" \
-       bash -c "$PROJECT_LEDGER_GBRAIN_SYNC_HOOK" >"$TMP/gbrain-sync.log" 2>&1; then
+       bash -c "$PROJECT_LEDGER_GBRAIN_SYNC_HOOK" 9>&- >"$TMP/gbrain-sync.log" 2>&1; then
       gbrain_sync_status="hook_ok"
     else
       gbrain_sync_status="hook_failed"
@@ -735,8 +778,39 @@ PY
     WATCHDOG_ALERT_JSON="$WATCHDOG_STATE_DIR/alerts/latest.json" \
     WATCHDOG_CHANGE_COUNT="$change_count" \
     WATCHDOG_UNTRIAGED_WEAK_OVERLAPS="$untriaged_weak_overlaps" \
-    bash -c "$PROJECT_LEDGER_NOTIFY_HOOK" >>"$TMP/notify.log" 2>&1 || true
+    bash -c "$PROJECT_LEDGER_NOTIFY_HOOK" 9>&- >>"$TMP/notify.log" 2>&1 || true
   fi
+fi
+
+# Enforce bounded alert ring-buffer retention (keep latest.json + newest N run_*.json).
+if [[ -d "$WATCHDOG_STATE_DIR/alerts" && "$PROJECT_LEDGER_MAX_ALERTS" =~ ^[0-9]+$ && "$PROJECT_LEDGER_MAX_ALERTS" -gt 0 ]]; then
+  "$PROJECT_LEDGER_PYTHON" - "$WATCHDOG_STATE_DIR/alerts" "$PROJECT_LEDGER_MAX_ALERTS" "${run_id}.json" <<'PY'
+import sys
+from pathlib import Path
+
+alerts_dir = Path(sys.argv[1])
+max_alerts = int(sys.argv[2])
+current_name = sys.argv[3]
+files = [
+    p
+    for p in alerts_dir.iterdir()
+    if p.is_file() and not p.is_symlink() and p.name.startswith("run_") and p.name.endswith(".json")
+]
+if len(files) > max_alerts:
+    def _sort_key(p: Path) -> tuple[int, int, str]:
+        try:
+            mtime = p.stat().st_mtime_ns
+        except OSError:
+            mtime = 0
+        return (1 if p.name == current_name else 0, mtime, p.name)
+
+    files.sort(key=_sort_key, reverse=True)
+    for stale in files[max_alerts:]:
+        try:
+            stale.unlink()
+        except OSError:
+            pass
+PY
 fi
 
 printf 'project-ledger watchdog refreshed observations=%s projects=%s sources=%s health=%s mode=%s changed=%s change_count=%s untriaged_weak_overlaps=%s triggered=%s github_sync=%s cloned=%s ff=%s\n' \
