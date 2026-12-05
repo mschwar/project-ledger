@@ -2021,6 +2021,20 @@
       "project_key_hint": "incubating"
     },
     {
+      "canonical_project_id": "prj_d84efed56dfe1d2fd36cd0f6",
+      "historical_canonical_ids": [
+        "prj_63830f9d405ad538b29120c4"
+      ],
+      "merge_decision_ids": [],
+      "normalized_remotes": [
+        "github.com/mschwar/cines"
+      ],
+      "observation_ids": [
+        "obs_87746089a0177d4b121bf852"
+      ],
+      "project_key_hint": "github.com/mschwar/cines"
+    },
+    {
       "canonical_project_id": "prj_daedda27a7afc093c73ee165",
       "historical_canonical_ids": [],
       "merge_decision_ids": [],
@@ -2039,6 +2053,20 @@
         "obs_12a5db23c9621b8b4a85cd8a"
       ],
       "project_key_hint": "test-repo"
+    },
+    {
+      "canonical_project_id": "prj_dd148e53d2f30f7ef34c64d6",
+      "historical_canonical_ids": [
+        "prj_cbe585e02874a1be8ecd0c05"
+      ],
+      "merge_decision_ids": [],
+      "normalized_remotes": [
+        "github.com/mschwar/foundry"
+      ],
+      "observation_ids": [
+        "obs_1e28cca0571a3022f4d28e3d"
+      ],
+      "project_key_hint": "github.com/mschwar/foundry"
     },
     {
       "canonical_project_id": "prj_dd857f0f3c3103d05906d2d4",

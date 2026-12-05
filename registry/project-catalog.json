@@ -830,6 +830,24 @@
       "primary_language": "Markdown"
     },
     {
+      "canonical_project_id": "prj_d84efed56dfe1d2fd36cd0f6",
+      "project_key_hint": "github.com/mschwar/cines",
+      "display_name": "CINES — Cinematic Intelligence and Engineering System",
+      "description": "Google-AI-Ultra-first Python filmmaking middleware and 90-second story-reel production pipeline with frame-accurate exposure sheets, OpenTimelineIO export, and IP hygiene checks.",
+      "goal": "Direct coherent 90-second animated short films with 1937 story-reel discipline by locking narrative movements, tactile craft kernels, screenplays, and per-shot spend caps before cloud generation.",
+      "what_it_does": "Validates Fountain screenplays, 2,160-frame 24 fps exposure sheets, and CINES-IP-001 prompt blocklists via cines.cli, then builds stereo Pass-0 audio, optical-print Leica reels, Pixar OpenTimelineIO cuts, Google Flow production kits, and an HTML5 screening room.",
+      "primary_language": "Python"
+    },
+    {
+      "canonical_project_id": "prj_dd148e53d2f30f7ef34c64d6",
+      "project_key_hint": "github.com/mschwar/foundry",
+      "display_name": "Foundry",
+      "description": "Standalone local-first Python 3.11+ nonlinear creative workshop, 9-lab discovery environment, and rational-frame studio with a zero-build native ES2023 browser workbench.",
+      "goal": "Discover unexpected creative ideas through structured play, blind screening, and bounded expeditions, turn selected discoveries into original works, and preserve reusable lineage.",
+      "what_it_does": "Runs a zero-dependency SQLite WAL/FTS5 workshop (python3 scripts/run.py) uniting 14 creative instruments, 9 specialized labs, 35 seeded kernels, blind A/B screening, and an integer-frame studio compiling OpenTimelineIO cuts, Fountain scripts, and SHA-256 rights manifests.",
+      "primary_language": "Python"
+    },
+    {
       "canonical_project_id": "prj_dd857f0f3c3103d05906d2d4",
       "project_key_hint": "bahai-homepage",
       "display_name": "Baha'i Daily Homepage",

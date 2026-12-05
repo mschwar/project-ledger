@@ -58,7 +58,11 @@ class RepoProfilesAndLastCommitTests(unittest.TestCase):
     def test_committed_project_catalog_has_clean_complete_profiles(self) -> None:
         catalog_path = REPO_ROOT / "registry" / "project-catalog.json"
         loaded = load_project_catalog(catalog_path, required=True)
-        self.assertGreaterEqual(len(loaded["projects"]), 112)
+        self.assertGreaterEqual(len(loaded["projects"]), 114)
+        ids = [rec["canonical_project_id"] for rec in loaded["projects"]]
+        self.assertEqual(ids, sorted(ids))
+        self.assertIn("prj_d84efed56dfe1d2fd36cd0f6", ids)
+        self.assertIn("prj_dd148e53d2f30f7ef34c64d6", ids)
         for rec in loaded["projects"]:
             for key in (
                 "canonical_project_id",
