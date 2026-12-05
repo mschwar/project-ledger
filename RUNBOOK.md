@@ -232,7 +232,7 @@ Active timers and services on `ai-server`:
 2. `project-ledger-watchdog-fullscan.timer` (daily at `03:30 UTC`): runs `--full-scan`, forcing `--force-fetch` across every local live checkout and running an uncached reconciliation pass across all sources.
 3. `project-ledger-mcp.service`: serves the read-only tailnet Streamable `HTTP` Model Context Protocol (MCP) endpoint on port `3132`. `./ops/install-systemd-units.sh` enables and restarts it on upgrade, and `--check` flags stale running code.
 
-Overlapping watchdog ticks serialize via `flock` (`PROJECT_LEDGER_WATCHDOG_LOCK_FILE`), skipping incremental overlaps and waiting up to `300s` on `--full-scan`. Alert receipts in `alerts/` prune automatically to the newest `100` `run_*.json` files (`PROJECT_LEDGER_MAX_ALERTS`) plus `latest.json`.
+Overlapping watchdog ticks serialize via `flock` (`PROJECT_LEDGER_WATCHDOG_LOCK_FILE`), skipping incremental overlaps and waiting up to `300s` on `--full-scan`. Alert receipts in `alerts/` prune automatically to the newest `100` `run_*.json` files (`PROJECT_LEDGER_MAX_ALERTS`) plus `latest.json`, recording `gbrain_page_sync_error_tail` on page-sync failures. When an incremental tick detects removed, merged, reanchored, or unavailable projects, the watchdog runs an idempotent full-estate `sync-gbrain` pass instead of passing removed IDs via `--project`, updating live pages and pruning orphaned pure stubs immediately.
 
 ---
 

@@ -1619,6 +1619,147 @@ class Git1To1AndGitHubSyncTests(unittest.TestCase):
             self.assertEqual(chk_inactive.returncode, 1)
             self.assertIn("service not active: project-ledger-mcp.service", chk_inactive.stderr)
 
+    def test_watchdog_incremental_removal_syncs_live_and_prunes_removed_gbrain_stub(self) -> None:
+        import shutil
+
+        repo_root = Path(__file__).resolve().parents[1]
+        watchdog_script = repo_root / "ops" / "project-ledger-discovery-watchdog.sh"
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            active_dir = root / "active"
+            active_dir.mkdir(parents=True)
+
+            alpha_dir = active_dir / "alpha-live"
+            alpha_dir.mkdir()
+            _git(alpha_dir, "init", "-b", "main")
+            _git(alpha_dir, "config", "user.name", "Test")
+            _git(alpha_dir, "config", "user.email", "test@example.com")
+            _git(alpha_dir, "remote", "add", "origin", "git@github.com:mschwar/alpha-live.git")
+            (alpha_dir / "README.md").write_text("# Alpha Live\n", encoding="utf-8")
+            _git(alpha_dir, "add", ".")
+            _git(alpha_dir, "commit", "-m", "init alpha")
+
+            beta_dir = active_dir / "beta-gone"
+            beta_dir.mkdir()
+            _git(beta_dir, "init", "-b", "main")
+            _git(beta_dir, "config", "user.name", "Test")
+            _git(beta_dir, "config", "user.email", "test@example.com")
+            (beta_dir / "README.md").write_text("# Beta Gone\n", encoding="utf-8")
+            _git(beta_dir, "add", ".")
+            _git(beta_dir, "commit", "-m", "init beta")
+
+            config_path = root / "ledger_config.json"
+            config_path.write_text(
+                json.dumps(
+                    {
+                        "defaults": {"require_git": True},
+                        "roots": [
+                            {
+                                "source_id": "central-active",
+                                "label": "central-active",
+                                "path": str(active_dir),
+                                "discovery": "children",
+                            }
+                        ],
+                    }
+                ),
+                encoding="utf-8",
+            )
+            watchdog_state = root / "watchdog-state"
+            watchdog_state.mkdir(parents=True)
+            brain_dir = root / "brain"
+            (brain_dir / "projects").mkdir(parents=True)
+            hook_out = root / "hook-affected.txt"
+
+            base_env = {
+                **os.environ,
+                "PROJECT_LEDGER_REPO": str(repo_root),
+                "PROJECT_LEDGER_CONFIG": str(config_path),
+                "PROJECT_LEDGER_WATCHDOG_STATE_DIR": str(watchdog_state),
+                "PROJECT_LEDGER_GITHUB_SYNC": "0",
+                "PROJECT_LEDGER_BRAIN_DIR": str(brain_dir),
+                "PROJECT_LEDGER_GBRAIN_SYNC_HOOK": f"printf '%s' \"$WATCHDOG_AFFECTED_PROJECTS\" > {str(hook_out)!r}",
+                "PROJECT_LEDGER_SYNC_REPO_STATE": "0",
+                "PROJECT_LEDGER_TRIGGER_ON_INITIAL": "1",
+            }
+
+            # 1. Baseline incremental tick creates pure stubs for both repos.
+            run1 = subprocess.run(
+                ["bash", str(watchdog_script)],
+                env=base_env,
+                capture_output=True,
+                text=True,
+                check=False,
+                timeout=60,
+            )
+            self.assertEqual(run1.returncode, 0, run1.stderr)
+            canon1 = json.loads((watchdog_state / "canonical-projects.json").read_text(encoding="utf-8"))
+            by_key = {p["project_key"]: p for p in canon1["projects"]}
+            alpha_id = by_key["github.com/mschwar/alpha-live"]["canonical_project_id"]
+            beta_proj = next(p for p in canon1["projects"] if p["canonical_project_id"] != alpha_id)
+            beta_id = beta_proj["canonical_project_id"]
+            alpha_page = brain_dir / f"{by_key['github.com/mschwar/alpha-live']['gbrain']['page_key']}.md"
+            beta_page = brain_dir / f"{beta_proj['gbrain']['page_key']}.md"
+            self.assertTrue(alpha_page.is_file())
+            self.assertTrue(beta_page.is_file())
+
+            # 2. Remove beta-gone while advancing alpha-live HEAD on an incremental tick.
+            shutil.rmtree(beta_dir)
+            (alpha_dir / "README.md").write_text("# Alpha Live v2\n", encoding="utf-8")
+            _git(alpha_dir, "add", ".")
+            _git(alpha_dir, "commit", "-m", "advance alpha")
+            new_alpha_sha = _git(alpha_dir, "rev-parse", "HEAD")
+
+            run2 = subprocess.run(
+                ["bash", str(watchdog_script)],
+                env={**base_env, "PROJECT_LEDGER_TRIGGER_ON_INITIAL": "0"},
+                capture_output=True,
+                text=True,
+                check=False,
+                timeout=60,
+            )
+            self.assertEqual(run2.returncode, 0, run2.stderr)
+            alert2 = json.loads((watchdog_state / "alerts" / "latest.json").read_text(encoding="utf-8"))
+            self.assertEqual(alert2["gbrain_page_sync_status"], "synced")
+            self.assertNotIn("gbrain_page_sync_error_tail", alert2)
+            present_by_id = {
+                item["canonical_project_id"]: item["present"]
+                for item in alert2["affected_projects"]
+            }
+            self.assertTrue(present_by_id[alpha_id])
+            self.assertFalse(present_by_id[beta_id])
+            self.assertIn(new_alpha_sha[:12], alpha_page.read_text(encoding="utf-8"))
+            self.assertFalse(beta_page.exists())
+            hook_pids = hook_out.read_text(encoding="utf-8").split()
+            self.assertIn(alpha_id, hook_pids)
+            self.assertNotIn(beta_id, hook_pids)
+
+            # 3. Verify gbrain_page_sync_error_tail is recorded when sync-gbrain fails.
+            broken_brain = root / "broken-brain"
+            broken_brain.mkdir()
+            (broken_brain / "projects").write_text("not a directory\n", encoding="utf-8")
+            (alpha_dir / "README.md").write_text("# Alpha Live v3\n", encoding="utf-8")
+            _git(alpha_dir, "add", ".")
+            _git(alpha_dir, "commit", "-m", "advance alpha v3")
+
+            run3 = subprocess.run(
+                ["bash", str(watchdog_script)],
+                env={
+                    **base_env,
+                    "PROJECT_LEDGER_TRIGGER_ON_INITIAL": "0",
+                    "PROJECT_LEDGER_BRAIN_DIR": str(broken_brain),
+                },
+                capture_output=True,
+                text=True,
+                check=False,
+                timeout=60,
+            )
+            self.assertEqual(run3.returncode, 0, run3.stderr)
+            alert3 = json.loads((watchdog_state / "alerts" / "latest.json").read_text(encoding="utf-8"))
+            self.assertEqual(alert3["gbrain_page_sync_status"], "failed")
+            self.assertTrue(alert3.get("gbrain_page_sync_error_tail"))
+
 
 if __name__ == "__main__":
     unittest.main()

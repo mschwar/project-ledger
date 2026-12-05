@@ -581,21 +581,25 @@ seen_pids = set()
 slugs = set()
 for event in changes.get("changes") or []:
     pid = event.get("canonical_project_id")
-    if pid and pid not in seen_pids:
-        seen_pids.add(pid)
-        proj = projects_by_id.get(str(pid), {})
-        gbrain = proj.get("gbrain") or {}
-        slug = proj.get("gbrain_source_slug") or gbrain.get("source_slug")
-        if slug and slug != "default":
-            slugs.add(str(slug))
-        affected_projects.append(
-            {
-                "canonical_project_id": str(pid),
-                "project_key": proj.get("project_key") or event.get("project_key"),
-                "gbrain_page_key": gbrain.get("page_key"),
-                "gbrain_source_slug": slug,
-            }
-        )
+    if pid:
+        pid_str = str(pid)
+        if pid_str not in seen_pids:
+            seen_pids.add(pid_str)
+            present = pid_str in projects_by_id
+            proj = projects_by_id.get(pid_str, {})
+            gbrain = proj.get("gbrain") or {}
+            slug = proj.get("gbrain_source_slug") or gbrain.get("source_slug")
+            if slug and slug != "default":
+                slugs.add(str(slug))
+            affected_projects.append(
+                {
+                    "canonical_project_id": pid_str,
+                    "project_key": proj.get("project_key") or event.get("project_key"),
+                    "gbrain_page_key": gbrain.get("page_key"),
+                    "gbrain_source_slug": slug,
+                    "present": present,
+                }
+            )
 
 lineage_in_sync = bool(lineage_doc.get("in_sync", True))
 lineage_unpinned_count = (
@@ -641,26 +645,51 @@ PY
 
   # Use a non-whitespace delimiter ('|') because Bash whitespace-IFS ($'\t')
   # strips leading empty fields when gbrain_slugs is empty (e.g. 'default' slug).
-  IFS='|' read -r gbrain_slugs affected_project_ids < <(
-    "$PROJECT_LEDGER_PYTHON" - "$TMP/alert-base.json" <<'PY'
+  # Separate live project IDs from removed/merged/reanchored IDs so incremental
+  # ticks never pass an unresolved removed ID to `ledger sync-gbrain --project`
+  # and instead run an idempotent full-estate pass to prune orphaned pure stubs.
+  IFS='|' read -r gbrain_slugs affected_project_ids needs_full_gbrain_page_sync < <(
+    "$PROJECT_LEDGER_PYTHON" - "$TMP/alert-base.json" "$TMP/changes.json" <<'PY'
 import json
 import sys
 from pathlib import Path
 
 alert = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
+changes_path = Path(sys.argv[2])
+changes = json.loads(changes_path.read_text(encoding="utf-8")) if changes_path.is_file() else {}
 slugs = " ".join(alert.get("affected_gbrain_slugs") or [])
-pids = " ".join(
-    str(item.get("canonical_project_id"))
-    for item in (alert.get("affected_projects") or [])
-    if item.get("canonical_project_id")
-)
-print(slugs, pids, sep="|")
+live_pids = []
+has_removed = False
+removal_types = {
+    "PROJECT_REMOVED",
+    "PROJECT_MERGED",
+    "PROJECT_REANCHORED",
+    "PROJECT_UNAVAILABLE",
+}
+for item in alert.get("affected_projects") or []:
+    pid = item.get("canonical_project_id")
+    if not pid:
+        continue
+    if item.get("present", True):
+        live_pids.append(str(pid))
+    else:
+        has_removed = True
+if not has_removed:
+    for ev in changes.get("changes") or []:
+        if str(ev.get("change_type") or "") in removal_types:
+            has_removed = True
+            break
+print(slugs, " ".join(live_pids), "1" if has_removed else "0", sep="|")
 PY
   )
 
+  if [[ "$baseline_state" == "initial" || "$baseline_state" == "initial_baseline" ]]; then
+    needs_full_gbrain_page_sync="1"
+  fi
+
   gbrain_page_sync_status="skipped"
   if [[ "$has_gbrain_page_sync" == "1" && "$PROJECT_LEDGER_GBRAIN_SYNC" != "off" && -d "$PROJECT_LEDGER_BRAIN_DIR" ]]; then
-    if [[ "$scan_mode" == "full-scan" || -n "$affected_project_ids" ]]; then
+    if [[ "$scan_mode" == "full-scan" || "$needs_full_gbrain_page_sync" == "1" || -n "$affected_project_ids" ]]; then
       sync_gbrain_args=(
         --state-dir "$TMP/state"
         --brain-dir "$PROJECT_LEDGER_BRAIN_DIR"
@@ -672,7 +701,7 @@ PY
           sync_gbrain_args+=(--push)
         fi
       fi
-      if [[ "$scan_mode" != "full-scan" && -n "$affected_project_ids" ]]; then
+      if [[ "$scan_mode" != "full-scan" && "$needs_full_gbrain_page_sync" != "1" && -n "$affected_project_ids" ]]; then
         for pid in $affected_project_ids; do
           sync_gbrain_args+=(--project "$pid")
         done
@@ -753,7 +782,7 @@ PY
     done
   fi
 
-  "$PROJECT_LEDGER_PYTHON" - "$TMP/alert-base.json" "$gbrain_sync_status" "$gbrain_page_sync_status" "$github_sync_status" "$TMP/gbrain-sync.log" "$TMP/alert-final.json" <<'PY'
+  "$PROJECT_LEDGER_PYTHON" - "$TMP/alert-base.json" "$gbrain_sync_status" "$gbrain_page_sync_status" "$github_sync_status" "$TMP/gbrain-sync.log" "$TMP/gbrain-page-sync.log" "$TMP/alert-final.json" <<'PY'
 import json
 import sys
 from pathlib import Path
@@ -763,11 +792,16 @@ base["gbrain_sync_status"] = sys.argv[2]
 base["gbrain_page_sync_status"] = sys.argv[3]
 base["github_sync_status"] = sys.argv[4]
 sync_log = Path(sys.argv[5])
+page_sync_log = Path(sys.argv[6])
 if sys.argv[2] in {"partial_failure", "hook_failed"} and sync_log.is_file():
     tail = [line for line in sync_log.read_text(encoding="utf-8", errors="replace").splitlines() if line.strip()][-20:]
     if tail:
         base["gbrain_sync_error_tail"] = tail
-Path(sys.argv[6]).write_text(json.dumps(base, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+if sys.argv[3] == "failed" and page_sync_log.is_file():
+    page_tail = [line for line in page_sync_log.read_text(encoding="utf-8", errors="replace").splitlines() if line.strip()][-20:]
+    if page_tail:
+        base["gbrain_page_sync_error_tail"] = page_tail
+Path(sys.argv[7]).write_text(json.dumps(base, indent=2, sort_keys=True) + "\n", encoding="utf-8")
 PY
 
   install -m 0644 "$TMP/alert-final.json" "$WATCHDOG_STATE_DIR/alerts/${run_id}.json"
