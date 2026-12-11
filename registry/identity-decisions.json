@@ -1079,6 +1079,28 @@
       "authority": "reviewed_agent",
       "decided_at": "2026-11-11T20:15:00Z",
       "rationale": "Frontier zero-shot triage: /central/repos/active/agentic-workbench (github.com/lbibylb-glitch/agentic-workbench) and /central/repos/infra/miscellania (github.com/mschwar/miscellania) are distinct GitHub repositories; miscellania is an umbrella catch-all repository that absorbed an earlier agentic-workbench-main snapshot alongside unrelated tooling, whereas lbibylb-glitch/agentic-workbench is a separate collaborator workstation repository."
+    },
+    {
+      "decision_id": "dec_retire_supersede_the_garden_merge_20261211",
+      "type": "supersede",
+      "supersedes_decision_id": "dec_the_garden_merge_20261029",
+      "authority": "operator",
+      "decided_at": "2026-12-11T21:30:00Z",
+      "evidence": [
+        "rev_5e4efa9d1ae1f135eb96d7f1"
+      ],
+      "rationale": "Supersede dec_the_garden_merge_20261029 after the /central/git root was retired: its /central/git/the_garden manifestation (obs_ae0625819f15a3d3b080671f) no longer exists, so the merge cannot apply (DECISION_REFERENCE_UNAVAILABLE). /central/repos/active/the_garden (obs_f6554456613bfca1cfa76246, github.com/mschwar/the-garden) is the sole surviving checkout and remains canonical project the-garden."
+    },
+    {
+      "decision_id": "dec_retire_supersede_the_garden_canonical_key_20261211",
+      "type": "supersede",
+      "supersedes_decision_id": "dec_the_garden_canonical_key_20261101",
+      "authority": "operator",
+      "decided_at": "2026-12-11T21:30:00Z",
+      "evidence": [
+        "rev_f51b812f410de6d524120e16"
+      ],
+      "rationale": "Supersede dec_the_garden_canonical_key_20261101 after its anchor observation obs_771297911fd3d68356d02fe5 left the estate (/central/git retired; /central/repos/agent-tooling/the-garden no longer present), so the key pin cannot apply (DECISION_REFERENCE_UNAVAILABLE). With a single surviving manifestation there is no divergent sidecar declaration to arbitrate; the-garden keeps its current project_key and canonical_project_id."
     }
   ],
   "schema_version": "1.0.0"
