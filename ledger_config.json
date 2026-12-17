@@ -1,6 +1,6 @@
 {
   "_provenance": {
-    "comment": "[Needs validation] The project-ledger-live (/home/matt/project-ledger), google-drive-inventory (/home/matt/GoogleDrive), and opt-homelab (/opt/homelab) roots were removed from this template on 2026-09-19 after the R0 live provider proof verified they are dead on ai-server (first two mode-750 matt-owned not readable by prime; /opt/homelab does not exist). Do NOT re-add without live evidence the path exists and is readable by prime. See docs/work/FUTURE-SPEC-reconcile-ledger-config-template-20260919.md. On 2026-10-29 (post-CONV-001 audit), central-agent-tooling (/central/repos/agent-tooling), central-research-ml (/central/repos/research-ml), and 3813-patio (/central/3813-patio) were added with live evidence (cross-root compatibility symlinks such as /central/repos/agent-tooling/nanochat-master -> /central/repos/research-ml/nanochat-master are suppressed natively by is_shadowed_symlink independent of roots[] ordering). On 2026-10-31, duplicate top-level self roots 3813-patio (/central/3813-patio), proxy-lead (/central/proxy-lead), and white-rabbit (/central/white-rabbit) were retired and archived to /central/archive/retired-top-level-checkouts-20261031/ after reconciling all unique commits/artifacts into canonical checkouts under /central/repos/apps/ and /central/repos/active/. On 2026-11-11, strict 1:1 git repository correspondence was enforced (defaults.require_git=true, defaults.exclude_autosnapshot_repos=true), retiring non-git macbook-air-2-higgsfield-agent-project and the static May-2026 matty-pc-inventory Google-Drive/Documents snapshot root."
+    "comment": "[Needs validation] The project-ledger-live (/home/matt/project-ledger), google-drive-inventory (/home/matt/GoogleDrive), and opt-homelab (/opt/homelab) roots were removed from this template on 2026-09-19 after the R0 live provider proof verified they are dead on ai-server (first two mode-750 matt-owned not readable by prime; /opt/homelab does not exist). Do NOT re-add without live evidence the path exists and is readable by prime. See docs/work/FUTURE-SPEC-reconcile-ledger-config-template-20260919.md. On 2026-10-29 (post-CONV-001 audit), central-agent-tooling (/central/repos/agent-tooling), central-research-ml (/central/repos/research-ml), and 3813-patio (/central/3813-patio) were added with live evidence (cross-root compatibility symlinks such as /central/repos/agent-tooling/nanochat-master -> /central/repos/research-ml/nanochat-master are suppressed natively by is_shadowed_symlink independent of roots[] ordering). On 2026-10-31, duplicate top-level self roots 3813-patio (/central/3813-patio), proxy-lead (/central/proxy-lead), and white-rabbit (/central/white-rabbit) were retired and archived to /central/archive/retired-top-level-checkouts-20261031/ after reconciling all unique commits/artifacts into canonical checkouts under /central/repos/apps/ and /central/repos/active/. On 2026-11-11, strict 1:1 git repository correspondence was enforced (defaults.require_git=true, defaults.exclude_autosnapshot_repos=true), retiring non-git macbook-air-2-higgsfield-agent-project and the static May-2026 matty-pc-inventory Google-Drive/Documents snapshot root. On 2026-12-17, the retired central-git (/central/git) root was removed after PR #59 superseded its last remaining the_garden decisions on 2026-12-11 and /central/git no longer existed on disk."
   },
   "defaults": {
     "exclude_names": [
@@ -54,13 +54,6 @@
       "path": "/central/services",
       "label": "central-services",
       "discovery": "children"
-    },
-    {
-      "source_id": "central-git",
-      "path": "/central/git",
-      "label": "central-git",
-      "discovery": "git_repos",
-      "max_depth": 6
     },
     {
       "source_id": "central-projects",
